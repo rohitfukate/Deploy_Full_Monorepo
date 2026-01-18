@@ -1,0 +1,54 @@
+#!/bin/bash
+# Usage: ./deploy_full_monorepo.sh <github-username> <repo-name> <vercel-project-name> <render-service-name> <DATABASE_URL>
+# Example: ./deploy_full_monorepo.sh rohitfukate inventory-management-system ims-frontend ims-backend "postgres://user:pass@host:port/db"
+
+USERNAME=$1
+REPO_NAME=$2
+VERCEL_PROJECT=$3
+RENDER_SERVICE=$4
+DATABASE_URL=$5
+
+if [ -z "$USERNAME" ] || [ -z "$REPO_NAME" ] || [ -z "$VERCEL_PROJECT" ] || [ -z "$RENDER_SERVICE" ] || [ -z "$DATABASE_URL" ]; then
+  echo "Usage: ./deploy_full_monorepo.sh <username> <repo-name> <vercel-project> <render-service> <DATABASE_URL>"
+  exit 1
+fi
+
+# 1️⃣ Push monorepo to GitHub (same as previous script)
+cd inventory-management-system || exit
+git init
+git add .
+git commit -m "Initial commit with dashboard"
+git branch -M main
+gh repo create $USERNAME/$REPO_NAME --public --confirm
+git remote add origin https://github.com/$USERNAME/$REPO_NAME.git
+git push -u origin main
+echo "✅ Monorepo pushed to GitHub"
+
+# 2️⃣ Deploy Backend to Render
+echo "Deploying backend to Render..."
+cd backend || exit
+
+# Create a new web service on Render
+render services create web \
+  --name $RENDER_SERVICE \
+  --repo https://github.com/$USERNAME/$REPO_NAME \
+  --branch main \
+  --build-command "pip install -r requirements.txt && python manage.py migrate" \
+  --start-command "gunicorn backend.wsgi:application" \
+  --env-vars DATABASE_URL=$DATABASE_URL,DEBUG=False \
+  --region "Oregon" \
+  --public true
+
+echo "✅ Backend deployed to Render"
+
+# 3️⃣ Deploy Frontend to Vercel
+echo "Deploying frontend to Vercel..."
+cd ../frontend || exit
+
+# Set environment variable for backend API
+vercel env add NEXT_PUBLIC_API_URL production $DATABASE_URL --yes
+
+# Deploy project
+vercel --prod --name $VERCEL_PROJECT --confirm
+
+echo "✅ Frontend deployed to Vercel"
